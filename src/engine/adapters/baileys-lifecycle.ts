@@ -180,7 +180,7 @@ export class BaileysLifecycle {
     }
     const b = await this.loadLib();
     const { state, saveCreds } = await b.useMultiFileAuthState(this.host.authPath);
-    const { version } = await b.fetchLatestBaileysVersion();
+    const { version } = await resolveWaVersion(b);
     // BaileysLogger matches ILogger exactly; cast needed because the module resolves the type
     // through a deep import path that TypeScript does not auto-unify here. Shared by the key
     // store wrapper below and the socket itself, rather than constructing two instances.
@@ -781,4 +781,25 @@ export class BaileysLifecycle {
     this.status = status;
     this.host.getOnStateChanged()?.(status);
   }
+}
+
+/**
+ * Versão do WhatsApp Web anunciada no login.
+ *
+ * fetchLatestBaileysVersion lê uma constante do GitHub do Baileys, que anda
+ * atrás do WhatsApp. Em 30/11/2026 o WhatsApp passou a recusar essa constante
+ * (405, cliente antigo) e todos os números caíram até o Baileys publicar outra.
+ * Por isso a fonte principal é a versão que o próprio web.whatsapp.com serve;
+ * a constante fica só como reserva. BAILEYS_WA_VERSION ("2.3000.xxxxxxxxxx")
+ * fixa uma versão na mão, para emergência.
+ */
+async function resolveWaVersion(b: {
+  fetchLatestWaWebVersion: (o?: RequestInit) => Promise<{ version: [number, number, number]; isLatest: boolean }>;
+  fetchLatestBaileysVersion: () => Promise<{ version: [number, number, number] }>;
+}): Promise<{ version: [number, number, number] }> {
+  const fixa = process.env.BAILEYS_WA_VERSION?.trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
+  if (fixa) return { version: [Number(fixa[1]), Number(fixa[2]), Number(fixa[3])] };
+  const viva = await b.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) });
+  if (viva.isLatest) return { version: viva.version };
+  return b.fetchLatestBaileysVersion();
 }
