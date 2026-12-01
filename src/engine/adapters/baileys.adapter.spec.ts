@@ -93,6 +93,9 @@ jest.mock('@whiskeysockets/baileys', () => ({
   }),
   useMultiFileAuthState: jest.fn().mockResolvedValue({ state: { creds: {}, keys: {} }, saveCreds }),
   fetchLatestBaileysVersion: jest.fn().mockResolvedValue({ version: [2, 3000, 0] }),
+  // Live lookup "fails" by default (isLatest false) so the existing tests keep driving
+  // fetchLatestBaileysVersion; the version-source tests below override it.
+  fetchLatestWaWebVersion: jest.fn().mockResolvedValue({ version: [2, 3000, 0], isLatest: false }),
   // Identity passthrough — the adapter wraps state.keys with this for session-store caching; tests
   // don't exercise the caching behavior itself, just need the real store object to flow through.
   makeCacheableSignalKeyStore: jest.fn((store: unknown) => store),
@@ -5198,5 +5201,50 @@ describe('BaileysAdapter voice status', () => {
     await expect(
       adapter.postVoiceStatus({ mimetype: 'audio/ogg; codecs=opus', data: 'QUJD' }, { recipients: [] }),
     ).rejects.toThrow(/recipients is required/);
+  });
+});
+
+describe('BaileysAdapter WhatsApp Web version source', () => {
+  const baileys = () =>
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+    jest.requireMock('@whiskeysockets/baileys') as {
+      default: jest.Mock;
+      fetchLatestBaileysVersion: jest.Mock;
+      fetchLatestWaWebVersion: jest.Mock;
+    };
+
+  afterEach(() => {
+    delete process.env.BAILEYS_WA_VERSION;
+  });
+
+  const versionUsed = async (): Promise<unknown> => {
+    fakeSock.user = undefined;
+    fakeSock.resetEmitter();
+    baileys().default.mockClear();
+    const adapter = newAdapter();
+    await adapter.initialize(noopCallbacks({}));
+    const calls = baileys().default.mock.calls as unknown as [{ version?: unknown }][];
+    const cfg = calls[0]?.[0];
+    return cfg?.version;
+  };
+
+  it('announces the live web.whatsapp.com revision when the lookup succeeds', async () => {
+    baileys().fetchLatestWaWebVersion.mockResolvedValueOnce({ version: [2, 3000, 1056685290], isLatest: true });
+    baileys().fetchLatestBaileysVersion.mockClear();
+    expect(await versionUsed()).toEqual([2, 3000, 1056685290]);
+    expect(baileys().fetchLatestBaileysVersion).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the Baileys constant when the live lookup fails', async () => {
+    baileys().fetchLatestWaWebVersion.mockResolvedValueOnce({ version: [2, 3000, 0], isLatest: false });
+    baileys().fetchLatestBaileysVersion.mockResolvedValueOnce({ version: [2, 3000, 1056491763] });
+    expect(await versionUsed()).toEqual([2, 3000, 1056491763]);
+  });
+
+  it('BAILEYS_WA_VERSION pins the version without any lookup', async () => {
+    process.env.BAILEYS_WA_VERSION = '2.3000.1056633114';
+    baileys().fetchLatestWaWebVersion.mockClear();
+    expect(await versionUsed()).toEqual([2, 3000, 1056633114]);
+    expect(baileys().fetchLatestWaWebVersion).not.toHaveBeenCalled();
   });
 });
