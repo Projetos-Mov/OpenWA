@@ -619,9 +619,11 @@ describe('BaileysAdapter lifecycle & status', () => {
   it('I5: first connect failure → initialize() rejects, status FAILED, onError fired', async () => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
     const baileys = jest.requireMock('@whiskeysockets/baileys') as {
-      fetchLatestBaileysVersion: jest.Mock;
+      useMultiFileAuthState: jest.Mock;
     };
-    baileys.fetchLatestBaileysVersion.mockRejectedValueOnce(new Error('network error'));
+    // A failed version lookup no longer fails connect (it falls back to a reserve version), so the
+    // first-connect failure is simulated one step earlier, on the auth state.
+    baileys.useMultiFileAuthState.mockRejectedValueOnce(new Error('network error'));
 
     const onError = jest.fn();
     const adapter = newAdapter();
@@ -5237,8 +5239,20 @@ describe('BaileysAdapter WhatsApp Web version source', () => {
 
   it('falls back to the Baileys constant when the live lookup fails', async () => {
     baileys().fetchLatestWaWebVersion.mockResolvedValueOnce({ version: [2, 3000, 0], isLatest: false });
-    baileys().fetchLatestBaileysVersion.mockResolvedValueOnce({ version: [2, 3000, 1056491763] });
+    baileys().fetchLatestBaileysVersion.mockResolvedValueOnce({ version: [2, 3000, 1056491763], isLatest: true });
     expect(await versionUsed()).toEqual([2, 3000, 1056491763]);
+  });
+
+  it('never announces the version bundled in the package when both lookups fail (06/12/2026: constant 404)', async () => {
+    baileys().fetchLatestWaWebVersion.mockResolvedValueOnce({ version: [2, 3000, 0], isLatest: false });
+    baileys().fetchLatestBaileysVersion.mockResolvedValueOnce({ version: [2, 3000, 1035194821], isLatest: false });
+    expect(await versionUsed()).toEqual([2, 3000, 1057620564]);
+  });
+
+  it('a lookup that throws also falls back to the reserve version', async () => {
+    baileys().fetchLatestWaWebVersion.mockRejectedValueOnce(new Error('timeout'));
+    baileys().fetchLatestBaileysVersion.mockRejectedValueOnce(new Error('404'));
+    expect(await versionUsed()).toEqual([2, 3000, 1057620564]);
   });
 
   it('BAILEYS_WA_VERSION pins the version without any lookup', async () => {

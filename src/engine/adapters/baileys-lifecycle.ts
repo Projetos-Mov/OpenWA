@@ -776,20 +776,35 @@ export class BaileysLifecycle {
 /**
  * Versão do WhatsApp Web anunciada no login.
  *
- * fetchLatestBaileysVersion lê uma constante do GitHub do Baileys, que anda
- * atrás do WhatsApp. Em 30/11/2026 o WhatsApp passou a recusar essa constante
- * (405, cliente antigo) e todos os números caíram até o Baileys publicar outra.
- * Por isso a fonte principal é a versão que o próprio web.whatsapp.com serve;
- * a constante fica só como reserva. BAILEYS_WA_VERSION ("2.3000.xxxxxxxxxx")
- * fixa uma versão na mão, para emergência.
+ * O WhatsApp recusa com 405 (cliente antigo) uma versão velha demais, e aí
+ * nenhum número conecta nem gera QR. Já aconteceu duas vezes:
+ * - 30/11/2026: a constante do GitHub do Baileys ficou para trás;
+ * - 06/12/2026: o Baileys mudou o repositório de lugar, a constante virou
+ *   404 e o Baileys passou a usar a versão embutida no pacote, de maio.
+ *
+ * Ordem: BAILEYS_WA_VERSION ("2.3000.xxxxxxxxxx", para fixar na mão em
+ * emergência) → a versão que o próprio web.whatsapp.com serve → a constante
+ * do GitHub, se vier de lá de verdade → VERSAO_RESERVA, nunca a embutida.
  */
+const VERSAO_RESERVA: [number, number, number] = [2, 3000, 1057620564];
+
 async function resolveWaVersion(b: {
   fetchLatestWaWebVersion: (o?: RequestInit) => Promise<{ version: [number, number, number]; isLatest: boolean }>;
-  fetchLatestBaileysVersion: () => Promise<{ version: [number, number, number] }>;
+  fetchLatestBaileysVersion: () => Promise<{ version: [number, number, number]; isLatest?: boolean }>;
 }): Promise<{ version: [number, number, number] }> {
   const fixa = process.env.BAILEYS_WA_VERSION?.trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (fixa) return { version: [Number(fixa[1]), Number(fixa[2]), Number(fixa[3])] };
-  const viva = await b.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) });
-  if (viva.isLatest) return { version: viva.version };
-  return b.fetchLatestBaileysVersion();
+  try {
+    const viva = await b.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) });
+    if (viva.isLatest) return { version: viva.version };
+  } catch {
+    // segue para a reserva
+  }
+  try {
+    const constante = await b.fetchLatestBaileysVersion();
+    if (constante.isLatest) return { version: constante.version };
+  } catch {
+    // segue para a reserva
+  }
+  return { version: VERSAO_RESERVA };
 }
