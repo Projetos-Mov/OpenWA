@@ -194,9 +194,14 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 # Expose port
 EXPOSE 2785
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD curl -f http://localhost:2785/api/health/ready || exit 1
+# Health check (o Docker Swarm MATA o container quando isto falha).
+# Usa /live, não /ready: o próprio HealthController diz que liveness não deve
+# depender de banco, senão uma lentidão passageira vira reinício. Com o SQLite
+# síncrono (better-sqlite3) e dezenas de números, engasgos de >10 s acontecem;
+# 10 s x 3 derrubou o gateway inteiro (todos os números) 3 vezes em dez/2026.
+# Agora só mata se ficar 3 min sem responder (30 s x 6).
+HEALTHCHECK --interval=30s --timeout=30s --start-period=120s --retries=6 \
+    CMD curl -f http://localhost:2785/api/health/live || exit 1
 
 # dumb-init is PID 1 and handles signal forwarding.
 # It execs docker-entrypoint.sh (as root), which fixes volume ownership and
