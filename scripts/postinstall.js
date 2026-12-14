@@ -1,7 +1,7 @@
 /**
  * Post-install hook (npm `postinstall`).
  *
- * Nine conditional steps, each skipped when its target is absent so the hook is a no-op where the
+ * Ten conditional steps, each skipped when its target is absent so the hook is a no-op where the
  * piece is missing (the Docker builder stage copies package*.json long before any source):
  *
  *   1. `npm ci` inside dashboard/ when dashboard/ exists — the dashboard carries its own lockfile and
@@ -28,8 +28,10 @@
  *   8. `node scripts/patch-baileys-newsletter-create.js --best-effort` when present — the
  *      newsletter-create parse fix.
  *   9. `node scripts/patch-baileys-cache-leak.js --best-effort` when present — releases the caches of
- *      dead connections. Steps 7-9 are the Baileys patches, so a Baileys-only install runs those and
- *      skips 2-6.
+ *      dead connections.
+ *  10. `node scripts/patch-baileys-offline-status.js --best-effort` when present — acknowledges
+ *      `<status>` stanzas and pages the offline queue. Steps 7-10 are the Baileys patches, so a
+ *      Baileys-only install runs those and skips 2-6.
  *
  * Structured like scripts/patch-wwebjs-201832.js: pure planning + injectable spawn, so the spec
  * (scripts/postinstall.spec.js, node:test) exercises every branch without a real npm run.
@@ -142,6 +144,15 @@ function planSteps(root, env = process.env) {
       name: 'Baileys dead-connection cache release (scripts/patch-baileys-cache-leak.js --best-effort)',
       command: process.execPath,
       args: [baileysCacheLeakPatcher, '--best-effort'],
+      options: { stdio: 'inherit', cwd: root, env: cleanEnv },
+    });
+  }
+  const baileysOfflineStatusPatcher = path.join(root, 'scripts', 'patch-baileys-offline-status.js');
+  if (fs.existsSync(baileysOfflineStatusPatcher)) {
+    steps.push({
+      name: 'Baileys status ack and offline catch-up (scripts/patch-baileys-offline-status.js --best-effort)',
+      command: process.execPath,
+      args: [baileysOfflineStatusPatcher, '--best-effort'],
       options: { stdio: 'inherit', cwd: root, env: cleanEnv },
     });
   }

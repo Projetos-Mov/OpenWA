@@ -10,14 +10,16 @@ const { applyCacheLeakPatch, TRANSFORMS } = require('./patch-baileys-cache-leak'
 
 function fakeBaileys(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'baileys-cache-leak-'));
-  for (const { file, find } of TRANSFORMS) {
+  for (const { file } of TRANSFORMS) {
+    const sites = TRANSFORMS.filter(t => t.file === file).map(t => t.find);
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), overrides[path.basename(file)] ?? `before\n${find}\nafter\n`);
+    fs.writeFileSync(path.join(dir, file), overrides[path.basename(file)] ?? `before\n${sites.join('\n')}\nafter\n`);
   }
   return dir;
 }
 
-const readAll = dir => TRANSFORMS.map(({ file }) => fs.readFileSync(path.join(dir, file), 'utf8'));
+const FILES = [...new Set(TRANSFORMS.map(t => t.file))];
+const readAll = dir => FILES.map(file => fs.readFileSync(path.join(dir, file), 'utf8'));
 
 test('removes the per-entry timers and closes the signal key cache with the socket', () => {
   const dir = fakeBaileys();
@@ -30,6 +32,9 @@ test('removes the per-entry timers and closes the signal key cache with the sock
     assert.match(source, /ttl: 3 \* 24/);
   }
   assert.match(authUtils, /if \(!_cache\) \{\n\s+cache\.close\(\);/);
+  // One storage for the module, none per socket.
+  assert.equal(authUtils.split('new AsyncLocalStorage()').length - 1, 1);
+  assert.match(authUtils, /^const sharedTxStorage = new AsyncLocalStorage\(\);$/m);
   assert.match(socket, /signalRepository\.close\?\.\(\);[\s\S]*config\.auth\.keys\.close\?\.\(\);/);
 });
 
