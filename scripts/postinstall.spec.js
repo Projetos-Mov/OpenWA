@@ -28,6 +28,7 @@ function makeRoot({
   baileysPatcher = false,
   baileysNewsletterPatcher = false,
   baileysCacheLeakPatcher = false,
+  baileysOfflineStatusPatcher = false,
 } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openwa-postinstall-'));
   if (dashboard) fs.mkdirSync(path.join(root, 'dashboard'));
@@ -65,6 +66,9 @@ function makeRoot({
   }
   if (baileysCacheLeakPatcher) {
     fs.writeFileSync(path.join(root, 'scripts', 'patch-baileys-cache-leak.js'), '// stub\n');
+  }
+  if (baileysOfflineStatusPatcher) {
+    fs.writeFileSync(path.join(root, 'scripts', 'patch-baileys-offline-status.js'), '// stub\n');
   }
   return root;
 }
@@ -153,11 +157,12 @@ test('planSteps: dashboard and all patchers run in stable order', () => {
       baileysPatcher: true,
       baileysNewsletterPatcher: true,
       baileysCacheLeakPatcher: true,
+      baileysOfflineStatusPatcher: true,
     }),
   );
   // One assertion per patcher on disk: the test is named for ALL of them, so a patcher that is
   // planned but never named here would leave the claim false while the suite stayed green.
-  assert.equal(steps.length, 9);
+  assert.equal(steps.length, 10);
   assert.equal(steps[0].command, 'npm ci');
   assert.match(steps[1].args[0], /patch-wwebjs-201832\.js$/);
   assert.match(steps[2].args[0], /patch-wwebjs-newsletter-preview\.js$/);
@@ -167,6 +172,7 @@ test('planSteps: dashboard and all patchers run in stable order', () => {
   assert.match(steps[6].args[0], /patch-baileys-appstate\.js$/);
   assert.match(steps[7].args[0], /patch-baileys-newsletter-create\.js$/);
   assert.match(steps[8].args[0], /patch-baileys-cache-leak\.js$/);
+  assert.match(steps[9].args[0], /patch-baileys-offline-status\.js$/);
 });
 
 test('run: nothing to do exits 0 and never spawns', () => {
